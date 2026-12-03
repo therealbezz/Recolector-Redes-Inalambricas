@@ -1,5 +1,4 @@
-/* Author: Daniel Mihailov
- * Team: Daniel Mihailov, Diego Medina, Alba Serrano
+/* Equipo: Daniel Mihailov, Diego Medina y Alba Serrano
  */
 
 #include "menu.h"
