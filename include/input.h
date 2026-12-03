@@ -22,5 +22,7 @@ enum line_status input_read_line(FILE *stream, char line[STRING_SIZE]);
 int input_number(const char prompt[], int minimum, int maximum);
 /* Read exactly s or N; return -1 at end of input. */
 int input_confirm(const char prompt[]);
+/* Read a nonblank path; return 0 at end of input. */
+int input_filename(const char prompt[], char path[STRING_SIZE]);
 
 #endif /* INPUT_H */

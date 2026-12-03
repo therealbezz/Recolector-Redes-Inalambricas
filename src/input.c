@@ -137,3 +137,17 @@ int input_confirm(const char prompt[])
 	}
 	return -1;
 }
+
+/* Prompt until a nonblank path is entered. Return 0 if input ends. */
+int input_filename(const char prompt[], char path[STRING_SIZE])
+{
+	while (prompt_line(prompt, path))
+	{
+		if (path[strspn(path, " \t\r\v\f")] != '\0')
+		{
+			return 1;
+		}
+		puts("Introduzca un nombre de fichero.");
+	}
+	return 0;
+}

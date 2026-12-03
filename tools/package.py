@@ -4,11 +4,12 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+PACKAGE = "entrega3_wifi"
 
 
 def main():
     #Create a ZIP with a single root directory and all 21 original inputs.
-    output = ROOT / "dist/entrega2_wifi.zip"
+    output = ROOT / "dist" / f"{PACKAGE}.zip"
     files = sorted(ROOT.glob("src/*.c")) + sorted(ROOT.glob("include/*.h"))
     files += [ROOT / name for name in (
         "Makefile", "README.md", ".gitignore", ".gitattributes",
@@ -21,7 +22,7 @@ def main():
     output.parent.mkdir(exist_ok=True)
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
         for path in files:
-            name = "entrega2_wifi/" + path.relative_to(ROOT).as_posix()
+            name = f"{PACKAGE}/" + path.relative_to(ROOT).as_posix()
             archive.write(path, name)
     print(output)
 

@@ -7,8 +7,9 @@
 #include "collector.h"
 #include "display.h"
 #include "input.h"
+#include "storage.h"
 
-/* Print the five Entrega 2 menu options. Takes no parameters and returns no
+/* Print the seven Entrega 3 menu options. Takes no parameters and returns no
  * value.
  */
 void show_menu(void)
@@ -17,20 +18,22 @@ void show_menu(void)
 	puts("[ 1] wificollector_quit");
 	puts("[ 2] wificollector_collect");
 	puts("[ 6] wificollector_sort");
+	puts("[ 7] wificollector_export");
+	puts("[ 8] wificollector_import");
 	puts("[ 9] wificollector_display");
 	puts("[10] wificollector_display_all");
 }
 
 /* Print the collection status and the number added. Returns no value. */
-static void report_collection(enum collect_status status, size_t added)
+static void report_collection(struct collect_result result)
 {
-	switch (status)
+	switch (result.status)
 	{
 		case COLLECT_OK:
-			printf("Se han agregado %zu puntos de acceso.\n", added);
+			printf("Se han agregado %zu puntos de acceso.\n", result.added);
 			break;
 		case COLLECT_FILE_ERROR:
-			puts("Error al abrir, leer o cerrar el fichero de la celda.");
+			puts("Error al abrir, leer o cerrar el fichero.");
 			break;
 		case COLLECT_INVALID:
 			puts("Error: el fichero contiene datos invalidos.");
@@ -39,7 +42,7 @@ static void report_collection(enum collect_status status, size_t added)
 			puts("Error: el fichero no contiene puntos de acceso.");
 			break;
 		case COLLECT_NO_MEMORY:
-			puts("Error: memoria insuficiente para recolectar la celda.");
+			puts("Error: memoria insuficiente para cargar los datos.");
 			break;
 	}
 }
@@ -52,7 +55,6 @@ static int wificollector_collect(void)
 	char path[STRING_SIZE];
 	int cell;
 	int again;
-	struct collect_result result;
 
 	do
 	{
@@ -63,14 +65,46 @@ static int wificollector_collect(void)
 			return 0;
 		}
 		snprintf(path, sizeof(path), "cells/info_cell_%d.txt", cell);
-		result = collector_collect(cell, path);
-		report_collection(result.status, result.added);
+		report_collection(collector_collect(cell, path));
 		again = input_confirm("Desea anadir otro punto de acceso? [s/N]: ");
 		if (again < 0)
 		{
 			return 0;
 		}
 	} while (again);
+	return 1;
+}
+
+/* Prompt for a path and write the binary collection. Return 0 on EOF. */
+static int wificollector_export(void)
+{
+	char path[STRING_SIZE];
+
+	if (!input_filename("Indique el nombre del fichero: ", path))
+	{
+		return 0;
+	}
+	if (storage_export(path))
+	{
+		puts("Datos exportados correctamente.");
+	}
+	else
+	{
+		puts("Error al escribir el fichero de exportacion.");
+	}
+	return 1;
+}
+
+/* Prompt for a binary file and add its new points. Return 0 on EOF. */
+static int wificollector_import(void)
+{
+	char path[STRING_SIZE];
+
+	if (!input_filename("Indique el nombre del fichero: ", path))
+	{
+		return 0;
+	}
+	report_collection(storage_import(path));
 	return 1;
 }
 
@@ -117,13 +151,17 @@ int run_option(int option)
 		case 6:
 			display_sorted();
 			break;
+		case 7:
+			return wificollector_export();
+		case 8:
+			return wificollector_import();
 		case 9:
 			return wificollector_display();
 		case 10:
 			display_all();
 			break;
 		default:
-			puts("Opcion no disponible. Elija 1, 2, 6, 9 o 10.");
+			puts("Opcion no disponible. Elija 1, 2, 6, 7, 8, 9 o 10.");
 	}
 	return 1;
 }

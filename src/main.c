@@ -8,18 +8,10 @@
 #include "input.h"
 #include "menu.h"
 
-/* Run the terminal application. Takes no parameters. Returns 0 on
- * normal exit or 1 if initial allocation fails.
- */
+/* Run the terminal application. Takes no parameters and returns 0. */
 int main(void)
 {
 	int option;
-
-	if (!collector_init())
-	{
-		fputs("Error: memoria insuficiente.\n", stderr);
-		return 1;
-	}
 
 	do
 	{

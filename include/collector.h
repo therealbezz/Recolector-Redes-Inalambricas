@@ -2,12 +2,11 @@
  */
 
 #ifndef COLLECTOR_H
+/* Include guard for the collector interface. */
 #define COLLECTOR_H
 
 #include <stddef.h>
 
-/* Initial capacity and growth increment, in access points. */
-#define COLLECTION_STEP 5
 /* String buffer capacity, including the terminating null character. */
 #define STRING_SIZE 80
 /* Inclusive limits for the supplied cell identifiers. */
@@ -27,12 +26,19 @@ struct access_point
 	int quality_max;
 };
 
-/* Dynamic storage of observations in collection order. */
+/* A saved observation and the link to the next observation. */
+struct access_point_node
+{
+	struct access_point point;
+	struct access_point_node *next;
+};
+
+/* Singly linked observations in insertion order, with a tail for appends. */
 struct collection
 {
-	struct access_point *points;
+	struct access_point_node *first;
+	struct access_point_node *last;
 	size_t count;
-	size_t capacity;
 };
 
 /* Collection outcomes; failures leave saved observations unchanged. */
@@ -55,12 +61,19 @@ struct collect_result
 /* Observations retained for the current application session. */
 extern struct collection collected;
 
-/* Allocate the initial storage. Return 1 on success or 0 on failure. */
-int collector_init(void);
-/* Release storage and reset the collection. */
+/* Release all session observations. */
 void collector_destroy(void);
 
 /* Load the file at path for cell and return the collection result. */
 struct collect_result collector_collect(int cell, const char path[]);
+
+/* Append a copy of point to data. Return 0 if allocation fails. */
+int collection_append(struct collection *data, struct access_point point);
+/* Free the nodes owned by data and reset the list. */
+void collection_clear(struct collection *data);
+/* Transfer the nodes in batch to the session and empty batch. */
+void collector_add_batch(struct collection *batch);
+/* Validate all fields of a decoded record. Return 1 if valid. */
+int collector_valid_point(const struct access_point *point);
 
 #endif /* COLLECTOR_H */

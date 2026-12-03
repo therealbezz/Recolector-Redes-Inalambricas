@@ -3,7 +3,8 @@ CFLAGS = -std=c11 -Wall -Wextra -pedantic
 CPPFLAGS += -Iinclude
 PYTHON = python3
 
-OBJECTS = build/main.o build/menu.o build/input.o build/collector.o build/display.o
+OBJECTS = build/main.o build/menu.o build/input.o build/collector.o \
+	build/display.o build/storage.o
 
 .PHONY: all clean package
 

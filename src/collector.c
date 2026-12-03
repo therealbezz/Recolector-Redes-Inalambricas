@@ -7,7 +7,6 @@
 #include <ctype.h>
 #include <errno.h>
 #include <limits.h>
-#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -38,47 +37,67 @@ struct pending_record
 /* Dynamic storage for successfully collected observations. */
 struct collection collected = {0};
 
-/* Grow data in five-slot increments until it can hold needed records.
- * Return 1 on success or 0 if growth stops, keeping existing records valid.
- */
-static int reserve(struct collection *data, size_t needed)
+/* Append point to data, returning 0 if the node cannot be allocated. */
+int collection_append(struct collection *data, struct access_point point)
 {
-	size_t capacity;
-	struct access_point *points;
+	struct access_point_node *node = malloc(sizeof(*node));
 
-	while (data->capacity < needed)
+	if (node == NULL)
 	{
-		if (SIZE_MAX / sizeof(*points) - data->capacity < COLLECTION_STEP)
-		{
-			return 0;
-		}
-		capacity = data->capacity + COLLECTION_STEP;
-		points = realloc(data->points, capacity * sizeof(*points));
-		if (points == NULL)
-		{
-			return 0;
-		}
-		data->points = points;
-		data->capacity = capacity;
+		return 0;
 	}
+	*node = (struct access_point_node){point, NULL};
+	if (data->last == NULL)
+	{
+		data->first = node;
+	}
+	else
+	{
+		data->last->next = node;
+	}
+	data->last = node;
+	data->count++;
 	return 1;
 }
 
-/* Allocate five slots for the session. Takes no parameters.
- * Return 1 on success or 0 on allocation failure.
- */
-int collector_init(void)
+/* Free and reset data. Returns no value. */
+void collection_clear(struct collection *data)
 {
-	return reserve(&collected, COLLECTION_STEP);
+	struct access_point_node *node;
+
+	while (data->first != NULL)
+	{
+		node = data->first;
+		data->first = node->next;
+		free(node);
+	}
+	*data = (struct collection){0};
 }
 
-/* Free the session array and reset its metadata. Takes no parameters and
- * returns no value.
- */
+/* Free the session's list. Takes no parameters and returns no value. */
 void collector_destroy(void)
 {
-	free(collected.points);
-	collected = (struct collection){0};
+	collection_clear(&collected);
+}
+
+/* Append the entire batch to the session and transfer ownership. */
+void collector_add_batch(struct collection *batch)
+{
+	if (batch->first == NULL)
+	{
+		return;
+	}
+	if (collected.last == NULL)
+	{
+		collected.first = batch->first;
+	}
+	else
+	{
+		collected.last->next = batch->first;
+	}
+	collected.last = batch->last;
+	collected.count += batch->count;
+	*batch = (struct collection){0};
 }
 
 /* Return the index after the digits in text starting at index. */
@@ -165,6 +184,32 @@ static int valid_mode(const char text[])
 	return 0;
 }
 
+/* Return 1 if text specifies a supported encryption state. */
+static int valid_encryption(const char text[])
+{
+	return strcmp(text, "on") == 0 || strcmp(text, "off") == 0;
+}
+
+/* Return 1 if quality and maximum form a valid quality ratio. */
+static int valid_quality(int quality, int maximum)
+{
+	return quality >= 0 && maximum > 0 && quality <= maximum;
+}
+
+/* Check a decoded record, including termination of its fixed-size strings. */
+int collector_valid_point(const struct access_point *point)
+{
+	return point->cell_id >= MIN_CELL && point->cell_id <= MAX_CELL &&
+		point->channel >= 0 &&
+		valid_quality(point->quality, point->quality_max) &&
+		memchr(point->mac, '\0', STRING_SIZE) != NULL &&
+		memchr(point->essid, '\0', STRING_SIZE) != NULL &&
+		memchr(point->mode, '\0', STRING_SIZE) != NULL &&
+		memchr(point->encryption, '\0', STRING_SIZE) != NULL &&
+		valid_mac(point->mac) && strpbrk(point->essid, "\"\n") == NULL &&
+		valid_mode(point->mode) && valid_encryption(point->encryption);
+}
+
 /* Copy the quoted ESSID from text to output without its surrounding quotes.
  * Returns 1 on success or 0 for invalid text.
  */
@@ -200,7 +245,7 @@ static int parse_quality(const char value[], struct access_point *point)
 	}
 	separator = digit_end(value, 0);
 	point->quality_max = parse_natural(value, separator + 1, '\0');
-	return point->quality_max > 0 && point->quality <= point->quality_max;
+	return valid_quality(point->quality, point->quality_max);
 }
 
 /* Decode field into point using value and the expected cell.
@@ -246,7 +291,7 @@ static struct access_point parse_field(struct access_point point,
 			}
 			break;
 		case FIELD_ENCRYPTION:
-			if (strcmp(value, "on") != 0 && strcmp(value, "off") != 0)
+			if (!valid_encryption(value))
 			{
 				break;
 			}
@@ -344,11 +389,10 @@ static enum collect_status read_batch(FILE *file, int cell,
 			{
 				return COLLECT_INVALID;
 			}
-			if (!reserve(batch, batch->count + 1))
+			if (!collection_append(batch, pending.point))
 			{
 				return COLLECT_NO_MEMORY;
 			}
-			batch->points[batch->count++] = pending.point;
 			pending = (struct pending_record){0};
 		}
 		if (line_result == LINE_END)
@@ -373,35 +417,28 @@ static enum collect_status read_batch(FILE *file, int cell,
 struct collect_result collector_collect(int cell, const char path[])
 {
 	struct collection batch = {0};
-	enum collect_status status;
+	struct collect_result result = {COLLECT_INVALID, 0};
 	FILE *file;
 
 	if (cell < MIN_CELL || cell > MAX_CELL)
 	{
-		return (struct collect_result){COLLECT_INVALID, 0};
+		return result;
 	}
 	file = fopen(path, "r");
 	if (file == NULL)
 	{
 		return (struct collect_result){COLLECT_FILE_ERROR, 0};
 	}
-	status = read_batch(file, cell, &batch);
+	result.status = read_batch(file, cell, &batch);
 	if (fclose(file) != 0)
 	{
-		status = COLLECT_FILE_ERROR;
+		result.status = COLLECT_FILE_ERROR;
 	}
-	if (status == COLLECT_OK &&
-		!reserve(&collected, collected.count + batch.count))
+	if (result.status == COLLECT_OK)
 	{
-		status = COLLECT_NO_MEMORY;
+		result.added = batch.count;
+		collector_add_batch(&batch);
 	}
-	if (status == COLLECT_OK)
-	{
-		memcpy(&collected.points[collected.count], batch.points,
-			batch.count * sizeof(batch.points[0]));
-		collected.count += batch.count;
-	}
-	free(batch.points);
-	return (struct collect_result){status,
-		status == COLLECT_OK ? batch.count : 0};
+	collection_clear(&batch);
+	return result;
 }
